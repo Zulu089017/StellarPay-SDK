@@ -1,12 +1,13 @@
 # StellarPay SDK
 
 TypeScript client for the StellarPay protocol: supply, borrow, repay and
-liquidate on Stellar (Soroban), and wrap/unwrap tokens through the cross-chain
-bridge.
+liquidate on Stellar (Soroban), read on-chain markets/positions/health factors,
+and wrap/unwrap through the cross-chain bridge when one is deployed.
 
 - Package name: `@stellarpay/sdk`
-- Version: `0.1.0`
+- Version: `0.2.0`
 - License: Apache-2.0
+- Status: **not published to npm**. Install from a packed tarball.
 
 This is the **only** dependency the frontend takes from another StellarPay
 repository. It has no dependency on any other StellarPay repository or on the
@@ -21,8 +22,8 @@ npm install @stellarpay/sdk @stellar/stellar-sdk ethers
 Until the package is published to npm, install it from a packed tarball:
 
 ```bash
-npm pack                      # produces stellarpay-sdk-0.1.0.tgz
-npm install /path/to/stellarpay-sdk-0.1.0.tgz
+npm pack                      # produces stellarpay-sdk-0.2.0.tgz
+npm install /path/to/stellarpay-sdk-0.2.0.tgz
 ```
 
 ## Build and test
@@ -31,33 +32,34 @@ npm install /path/to/stellarpay-sdk-0.1.0.tgz
 npm ci
 npm run build        # tsc -> dist/
 npm run typecheck    # tsc --noEmit
-npm test             # vitest
+npm test             # vitest (18 tests)
 npm run lint
 ```
 
 ## Quick start
 
+### Browser wallet (Freighter)
+
 ```ts
 import { StellarPay } from "@stellarpay/sdk";
+import { manifest } from "@stellarpay/sdk/manifest";
 
 const spg = new StellarPay({
   stellar: {
-    rpc: "https://horizon-testnet.stellar.org",
+    rpc: "https://soroban-testnet.stellar.org",
     networkPassphrase: "Test SDF Network ; September 2015",
-    controllerContract:
-      "CDEVH2BOD4SMPNEORPO33A47PWN6A2IBAUETSF6U4XJ6FZ7IMMVMYZUI",
-    secretKey: process.env.STELLAR_SECRET!,
-  },
-  evm: {
-    ethereum: {
-      rpc: process.env.ETH_RPC!,
-      bridgeAddress: process.env.ETH_BRIDGE!,
+    contracts: manifest.stellar.contracts,
+    address: walletPublicKey,
+    signer: {
+      publicKey: () => walletPublicKey,
+      signTransaction: (xdr, opts) => freighter.signTransaction(xdr, opts),
     },
   },
+  evm: {}, // add { ethereum|polygon: { rpc, bridgeAddress } } when a bridge exists
   api: "http://localhost:4000",
 });
 
-await spg.supply("XLM", "1000000000"); // 100 XLM
+await spg.supply("XLM", "1000000000"); // 100 XLM at 7 decimals
 await spg.borrow({
   collateralAsset: "XLM",
   collateralAmount: "1000000000",
@@ -65,33 +67,56 @@ await spg.borrow({
   borrowAmount: "50000000",
 });
 
-const unsub = spg.stream((evt) => console.log(evt.type, evt.data));
+const position = await spg.getOnchainPosition(walletPublicKey);
+const hf = await spg.getOnchainHealthFactor(walletPublicKey);
+const unsubscribe = spg.stream((evt) => console.log(evt.type, evt.data));
 ```
+
+### Server (secret key)
+
+```ts
+const spg = new StellarPay({
+  stellar: {
+    rpc: "https://soroban-testnet.stellar.org",
+    networkPassphrase: "Test SDF Network ; September 2015",
+    contracts: manifest.stellar.contracts,
+    secretKey: process.env.STELLAR_SECRET!, // never expose in a browser
+  },
+  evm: {},
+  api: "http://localhost:4000",
+});
+```
+
+`wrap()` additionally requires `evmSigner` and a deployed, non-zero EVM bridge
+address. It throws `No bridge is deployed on <chain>` otherwise; the bridge is
+not deployed on Testnet today.
 
 ## API
 
-| Method                                                                   | Returns              |
-| ------------------------------------------------------------------------ | -------------------- |
-| `wrap({ sourceChain, token, amount, stellarDest })`                      | `{ sourceTx, salt }` |
-| `unwrap({ amount, sourceChain, sourceAddr })`                            | `{ stellarTx }`      |
-| `supply(asset, amount)`                                                  | `{ hash }`           |
-| `withdraw(asset, amount)`                                                | `{ hash }`           |
-| `borrow({ collateralAsset, collateralAmount, debtAsset, borrowAmount })` | `{ hash }`           |
-| `repay(asset, amount)`                                                   | `{ hash }`           |
-| `liquidate({ borrower, debtAsset, collateralAsset, repayAmount })`       | `{ hash }`           |
-| `markets()`                                                              | `Market[]`           |
-| `positions(user)`                                                        | `Position`           |
-| `healthFactor(user)`                                                     | `number`             |
-| `stream(handler)`                                                        | `() => void`         |
+| Method                                                                   | Returns                         |
+| ------------------------------------------------------------------------ | ------------------------------- |
+| `wrap({ sourceChain, token, amount, stellarDest })`                      | `{ sourceTx, stellarTx, salt }` |
+| `unwrap({ amount, sourceChain, sourceAddr })`                            | `{ stellarTx, nonce }`          |
+| `supply(asset, amount)`                                                  | `{ hash, status }`              |
+| `withdraw(asset, amount)`                                                | `{ hash, status }`              |
+| `borrow({ collateralAsset, collateralAmount, debtAsset, borrowAmount })` | `{ hash, status }`              |
+| `repay(asset, amount)`                                                   | `{ hash, status, repaid }`      |
+| `liquidate({ borrower, debtAsset, collateralAsset, repayAmount })`       | `{ hash, status, seized }`      |
+| `getOnchainMarkets(assets?)`                                             | `Market[]`                      |
+| `getOnchainPosition(user)`                                               | `Position`                      |
+| `getOnchainHealthFactor(user)`                                           | `{ healthFactor, status }`      |
+| `markets()` / `positions(user)` / `healthFactor(user)`                   | API-backed fallbacks            |
+| `stream(handler)`                                                        | `() => void`                    |
 
-`supplyCollateral(asset, amount)` is a deprecated alias of `supply`.
+Amounts are strings in base units: 7 decimals on Stellar (e.g. `"1000000000"` =
+100 XLM). `supplyCollateral(asset, amount)` is a deprecated alias of `supply`.
 
-The SDK talks to Stellar through `@stellar/stellar-sdk` and to the API over
-HTTP/WebSocket. It never reads files from another repository.
+The SDK talks to Stellar through `@stellar/stellar-sdk` Soroban RPC and to the
+API over HTTP/WebSocket. It never reads files from another repository.
 
 ## Contract addresses (manifest)
 
-`src/manifest.json` holds the deployed testnet contract IDs. It is written by
+`src/manifest.json` holds the deployed Testnet contract IDs. It is written by
 the **StellarPay-Contracts** deploy script, not by hand:
 
 ```bash
@@ -112,13 +137,13 @@ The package follows [Semantic Versioning](https://semver.org/):
 - **minor** — new methods or optional fields;
 - **major** — breaking changes to a public type or method.
 
-Release steps:
+Release steps (none of the publish steps have been performed):
 
 1. `npm run clean && npm run build && npm test`
 2. Update `CHANGELOG.md` and `package.json` `version`.
 3. `npm pack --dry-run` and check the file list.
 4. `npm publish --access public` (or attach the tarball to a GitHub release).
-5. Tag the commit: `git tag v0.1.0 && git push origin v0.1.0`.
+5. Tag the commit: `git tag v0.2.0 && git push origin v0.2.0`.
 
 The frontend pins a version. A breaking SDK change therefore needs a new major
 version, not a silent edit.

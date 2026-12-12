@@ -1,14 +1,24 @@
 {
   "name": "@stellarpay/sdk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "StellarPay TypeScript SDK — Soroban lending client and cross-chain wrap/unwrap helper",
   "license": "Apache-2.0",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
   "files": [
     "dist",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "engines": {

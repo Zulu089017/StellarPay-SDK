@@ -19,7 +19,16 @@
             "lending_pool",
             "liquidation",
             "lending_controller"
-          ]
+          ],
+          "properties": {
+            "wrapped_asset": { "type": "string" },
+            "wrapped_usdc": { "type": "string" },
+            "oracle": { "type": "string" },
+            "collateral_vault": { "type": "string" },
+            "lending_pool": { "type": "string" },
+            "liquidation": { "type": "string" },
+            "lending_controller": { "type": "string" }
+          }
         }
       }
     },
