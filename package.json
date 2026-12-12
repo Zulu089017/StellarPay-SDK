@@ -1,20 +1,40 @@
 {
-  "name": "@stellar-payment-gateway/sdk",
+  "name": "@stellarpay/sdk",
   "version": "0.1.0",
-  "description": "StellarPay TypeScript SDK",
+  "description": "StellarPay TypeScript SDK — Soroban lending client and cross-chain wrap/unwrap helper",
   "license": "Apache-2.0",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": [
     "dist",
-    "manifest.json",
-    "manifests"
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ZuLu0890/StellarPay-SDK.git"
+  },
+  "keywords": [
+    "stellar",
+    "soroban",
+    "defi",
+    "lending",
+    "bridge"
   ],
   "scripts": {
     "build": "tsc",
-    "dev": "tsx src/index.ts",
-    "test": "vitest run"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint src tests --ext .ts",
+    "format": "prettier --write \"**/*.{ts,json,md}\"",
+    "format:check": "prettier --check \"**/*.{ts,json,md}\"",
+    "clean": "rm -rf dist",
+    "prepublishOnly": "npm run clean && npm run build && npm run test"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^16.2.0",
@@ -22,6 +42,10 @@
   },
   "devDependencies": {
     "@types/node": "^20.14.10",
+    "@typescript-eslint/eslint-plugin": "^8.15.0",
+    "@typescript-eslint/parser": "^8.15.0",
+    "eslint": "^8.57.0",
+    "prettier": "^3.3.3",
     "tsx": "^4.16.2",
     "typescript": "^5.5.3",
     "vitest": "^2.0.4"
