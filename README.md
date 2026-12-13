@@ -7,7 +7,9 @@ and wrap/unwrap through the cross-chain bridge when one is deployed.
 - Package name: `@stellarpay/sdk`
 - Version: `0.3.0`
 - License: Apache-2.0
-- Status: **not published to npm**. Install from a packed tarball.
+- Status: **testnet, pre-audit, not published to npm**. Install from a packed
+  tarball. The bridge is not deployed, so `wrap()` stays unavailable until it is
+  configured.
 
 This is the **only** dependency the frontend takes from another StellarPay
 repository. It has no dependency on any other StellarPay repository or on the
@@ -34,6 +36,8 @@ npm run build        # tsc -> dist/
 npm run typecheck    # tsc --noEmit
 npm test             # vitest (27 tests)
 npm run lint
+npm run format:check
+npm audit --audit-level=high
 ```
 
 ## Quick start
@@ -158,6 +162,24 @@ Release steps (none of the publish steps have been performed):
 
 The frontend pins a version. A breaking SDK change therefore needs a new major
 version, not a silent edit.
+
+## CI and security
+
+- CI is configured to run typecheck, lint, format, tests, build and `npm pack`;
+  the dependency audit fails on high/critical advisories. The first GitHub
+  Actions run is still pending.
+- CodeQL analyzes the TypeScript source and Dependabot tracks npm and GitHub
+  Actions. `npm audit` reports 0 high/critical and 5 moderate dev-tool findings
+  as of 2026-12-13.
+- `ws` under `ethers` is overridden to `^8.23.2`.
+- The `manifest.json` contract IDs are the 2026-11-04 Testnet deployment; the
+  current contract source is newer. See the
+  [verification status](https://github.com/Zulu089017/StellarPay-Documentation/blob/main/verification-status.md)
+  and
+  [`release-checklist.md`](https://github.com/Zulu089017/StellarPay-Documentation/blob/main/release-checklist.md).
+- Report vulnerabilities through [`SECURITY.md`](SECURITY.md), not public
+  issues. Community participation follows
+  [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
 
 ## License
 
