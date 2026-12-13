@@ -6,6 +6,12 @@ All notable changes to `@stellarpay/sdk` are recorded here. The format follows
 
 ## [Unreleased]
 
+### Tests
+
+- Cover the `stream()` lifecycle: API WebSocket URL, valid frame delivery,
+  malformed-frame ignoring, unsubscribe closing the socket, and the clear error
+  when the runtime has no WebSocket implementation.
+
 ## [0.3.0] — 2026-12-13
 
 ### Added
