@@ -5,7 +5,7 @@ liquidate on Stellar (Soroban), read on-chain markets/positions/health factors,
 and wrap/unwrap through the cross-chain bridge when one is deployed.
 
 - Package name: `@stellarpay/sdk`
-- Version: `0.2.0`
+- Version: `0.3.0`
 - License: Apache-2.0
 - Status: **not published to npm**. Install from a packed tarball.
 
@@ -22,8 +22,8 @@ npm install @stellarpay/sdk @stellar/stellar-sdk ethers
 Until the package is published to npm, install it from a packed tarball:
 
 ```bash
-npm pack                      # produces stellarpay-sdk-0.2.0.tgz
-npm install /path/to/stellarpay-sdk-0.2.0.tgz
+npm pack                      # produces stellarpay-sdk-0.3.0.tgz
+npm install /path/to/stellarpay-sdk-0.3.0.tgz
 ```
 
 ## Build and test
@@ -32,7 +32,7 @@ npm install /path/to/stellarpay-sdk-0.2.0.tgz
 npm ci
 npm run build        # tsc -> dist/
 npm run typecheck    # tsc --noEmit
-npm test             # vitest (18 tests)
+npm test             # vitest (27 tests)
 npm run lint
 ```
 
@@ -59,7 +59,7 @@ const spg = new StellarPay({
   api: "http://localhost:4000",
 });
 
-await spg.supply("XLM", "1000000000"); // 100 XLM at 7 decimals
+await spg.supplyCollateral("XLM", "1000000000"); // 100 XLM at 7 decimals
 await spg.borrow({
   collateralAsset: "XLM",
   collateralAmount: "1000000000",
@@ -97,11 +97,14 @@ not deployed on Testnet today.
 | ------------------------------------------------------------------------ | ------------------------------- |
 | `wrap({ sourceChain, token, amount, stellarDest })`                      | `{ sourceTx, stellarTx, salt }` |
 | `unwrap({ amount, sourceChain, sourceAddr })`                            | `{ stellarTx, nonce }`          |
-| `supply(asset, amount)`                                                  | `{ hash, status }`              |
-| `withdraw(asset, amount)`                                                | `{ hash, status }`              |
+| `supplyCollateral(asset, amount)`                                        | `{ hash, status }`              |
+| `withdrawCollateral(asset, amount)`                                      | `{ hash, status, amount }`      |
+| `supplyLiquidity(asset, amount)`                                         | `{ hash, status, shares }`      |
+| `withdrawLiquidity(asset, shares)`                                       | `{ hash, status, amount }`      |
 | `borrow({ collateralAsset, collateralAmount, debtAsset, borrowAmount })` | `{ hash, status }`              |
 | `repay(asset, amount)`                                                   | `{ hash, status, repaid }`      |
 | `liquidate({ borrower, debtAsset, collateralAsset, repayAmount })`       | `{ hash, status, seized }`      |
+| `getOnchainAssets()`                                                     | `string[]`                      |
 | `getOnchainMarkets(assets?)`                                             | `Market[]`                      |
 | `getOnchainPosition(user)`                                               | `Position`                      |
 | `getOnchainHealthFactor(user)`                                           | `{ healthFactor, status }`      |
@@ -109,7 +112,15 @@ not deployed on Testnet today.
 | `stream(handler)`                                                        | `() => void`                    |
 
 Amounts are strings in base units: 7 decimals on Stellar (e.g. `"1000000000"` =
-100 XLM). `supplyCollateral(asset, amount)` is a deprecated alias of `supply`.
+100 XLM).
+
+**Collateral vs pool liquidity.** `supplyCollateral` / `withdrawCollateral` post
+and release collateral through the controller (the collateral vault is the
+source of truth; these positions back borrows but do not earn supply interest).
+`supplyLiquidity` / `withdrawLiquidity` call the lending pool directly and
+mint/redeem interest-earning deposit shares. `supply()` and `withdraw()` are
+deprecated aliases of the _collateral_ methods, kept so existing dashboard code
+does not silently change meaning.
 
 The SDK talks to Stellar through `@stellar/stellar-sdk` Soroban RPC and to the
 API over HTTP/WebSocket. It never reads files from another repository.
@@ -143,7 +154,7 @@ Release steps (none of the publish steps have been performed):
 2. Update `CHANGELOG.md` and `package.json` `version`.
 3. `npm pack --dry-run` and check the file list.
 4. `npm publish --access public` (or attach the tarball to a GitHub release).
-5. Tag the commit: `git tag v0.2.0 && git push origin v0.2.0`.
+5. Tag the commit: `git tag v0.3.0 && git push origin v0.3.0`.
 
 The frontend pins a version. A breaking SDK change therefore needs a new major
 version, not a silent edit.

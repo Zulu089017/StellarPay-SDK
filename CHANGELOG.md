@@ -6,6 +6,40 @@ All notable changes to `@stellarpay/sdk` are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-13
+
+### Added
+
+- `supplyLiquidity(asset, amount)` → `pool.supply`, returning minted deposit
+  shares; `withdrawLiquidity(asset, shares)` → `pool.withdraw`, returning the
+  redeemed amount.
+- `getOnchainAssets()` public helper (previously a private fallback used by the
+  market/position reads).
+- `@stellarpay/sdk/manifest` export path for consumers that only need the
+  bundled Testnet addresses.
+- Exported network presets from `stellar-env.ts` through the package root.
+- `SupplyLiquidityResult`, `WithdrawLiquidityResult` and
+  `WithdrawCollateralResult` types.
+
+### Changed
+
+- `supplyCollateral` is now the primary collateral method; `supply` remains a
+  deprecated alias of it. `withdrawCollateral` is primary; `withdraw` remains a
+  deprecated alias. Dashboard behaviour is unchanged.
+- `stellar.rpc` / `stellar.networkPassphrase` and `api` default to the bundled
+  manifest; `evm` is optional.
+- `wrap()` honours the caller-provided `stellarDest` instead of always minting
+  to the signer.
+- `submit()` fails fast with a retry-specific message on `TRY_AGAIN_LATER`
+  instead of hanging until the confirmation timeout.
+- API errors include the response body (truncated) for diagnosis.
+
+### Fixed
+
+- Repository URL pointed at a non-existent GitHub org casing.
+- SDK manifest generation in the contracts repo wrote the Horizon URL where
+  Soroban RPC is expected.
+
 ## [0.1.0] — 2026-12-12
 
 ### Added

@@ -35,9 +35,10 @@ export interface StellarSigner {
 }
 
 export interface StellarConfig {
-  /** Soroban RPC URL, e.g. https://soroban-testnet.stellar.org */
-  rpc: string;
-  networkPassphrase: string;
+  /** Soroban RPC URL. Defaults to the manifest's `stellar.rpc`. */
+  rpc?: string;
+  /** Defaults to the manifest's `stellar.networkPassphrase`. */
+  networkPassphrase?: string;
   /** Optional override of the manifest contract addresses. */
   contracts?: Partial<Manifest["stellar"]["contracts"]>;
   /** Legacy alias for `contracts.lending_controller`. */
@@ -60,8 +61,10 @@ export interface StellarConfig {
 
 export interface StellarPayConfig {
   stellar: StellarConfig;
-  evm: Record<string, { rpc: string; bridgeAddress: string }>;
-  api: string;
+  /** EVM chains with a deployed bridge. Omit when no bridge is live. */
+  evm?: Record<string, { rpc: string; bridgeAddress: string }>;
+  /** StellarPay API base URL. Defaults to the manifest's `api`. */
+  api?: string;
   /** Optional EVM signer used by `wrap`. Never a private key in the browser. */
   evmSigner?: import("ethers").Signer;
 }
@@ -129,6 +132,21 @@ export interface LiquidationResult extends TxResult {
 
 export interface RepayResult extends TxResult {
   repaid: string;
+}
+
+export interface SupplyLiquidityResult extends TxResult {
+  /** Deposit shares minted to the supplier. */
+  shares: string;
+}
+
+export interface WithdrawLiquidityResult extends TxResult {
+  /** Underlying tokens redeemed for the burned shares. */
+  amount: string;
+}
+
+export interface WithdrawCollateralResult extends TxResult {
+  /** Collateral released back to the user. */
+  amount: string;
 }
 
 export type StreamEvent =

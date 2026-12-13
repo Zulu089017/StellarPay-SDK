@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import {
   Account,
   Address as ScAddress,
@@ -158,6 +158,55 @@ describe("transaction entrypoints", () => {
     });
   });
 
+  it("supplyLiquidity deposits into the lending pool and returns shares", async () => {
+    const o = new StellarPay({ ...TEST_CONFIG });
+    const send = mockSubmit(o, nativeToScVal(990n, { type: "i128" }));
+    const r = await o.supplyLiquidity("XLM", "1000");
+    expect(r).toEqual({ hash: "deadbeef", status: "SUCCESS", shares: "990" });
+    expect(opInfo(send.mock.calls[0][0] as Transaction)).toEqual({
+      fn: "supply",
+      contract: o.contracts.lending_pool,
+    });
+  });
+
+  it("withdrawLiquidity redeems shares from the lending pool", async () => {
+    const o = new StellarPay({ ...TEST_CONFIG });
+    const send = mockSubmit(o, nativeToScVal(1000n, { type: "i128" }));
+    const r = await o.withdrawLiquidity("XLM", "990");
+    expect(r).toEqual({ hash: "deadbeef", status: "SUCCESS", amount: "1000" });
+    expect(opInfo(send.mock.calls[0][0] as Transaction)).toEqual({
+      fn: "withdraw",
+      contract: o.contracts.lending_pool,
+    });
+  });
+
+  it("withdrawCollateral returns the released amount", async () => {
+    const o = new StellarPay({ ...TEST_CONFIG });
+    mockSubmit(o, nativeToScVal(400n, { type: "i128" }));
+    const r = await o.withdrawCollateral("XLM", "400");
+    expect(r).toEqual({ hash: "deadbeef", status: "SUCCESS", amount: "400" });
+  });
+
+  it("supplyCollateral targets the controller directly", async () => {
+    const o = new StellarPay({ ...TEST_CONFIG });
+    const send = mockSubmit(o);
+    await o.supplyCollateral("XLM", "100");
+    expect(opInfo(send.mock.calls[0][0] as Transaction).fn).toBe("supply_collateral");
+  });
+
+  it("throws when Soroban RPC asks the client to retry", async () => {
+    const o = new StellarPay({ ...TEST_CONFIG });
+    vi.spyOn(o.stellar.server, "getAccount").mockResolvedValue(new Account(PK, "1"));
+    vi.spyOn(o.stellar.server, "prepareTransaction").mockImplementation(
+      async (tx: Transaction) => tx,
+    );
+    vi.spyOn(o.stellar.server, "sendTransaction").mockResolvedValue({
+      status: "TRY_AGAIN_LATER",
+      hash: "deadbeef",
+    } as never);
+    await expect(o.supplyCollateral("XLM", "1")).rejects.toThrow(/retry/i);
+  });
+
   it("liquidate targets the liquidation contract", async () => {
     const o = new StellarPay({ ...TEST_CONFIG });
     const send = mockSubmit(o, nativeToScVal(5_200n, { type: "i128" }));
@@ -212,13 +261,30 @@ describe("transaction entrypoints", () => {
     ).rejects.toThrow(/Unsupported source chain/);
   });
 
-  it("supplyCollateral is a deprecated alias of supply", async () => {
+  it("supplyCollateral is a deprecated alias of supplyCollateral, and supply matches it", async () => {
     const o = new StellarPay({ ...TEST_CONFIG });
-    const spy = vi.spyOn(o, "supply");
+    const spy = vi.spyOn(o, "supplyCollateral");
     spy.mockResolvedValue({ hash: "h", status: "SUCCESS" });
-    const r = await o.supplyCollateral("XLM", "100");
+    const r = await o.supply("XLM", "100");
     expect(r).toEqual({ hash: "h", status: "SUCCESS" });
     expect(spy).toHaveBeenCalledWith("XLM", "100");
+  });
+
+  it("defaults api/evm and uses the bundled manifest contracts", () => {
+    const o = new StellarPay({ stellar: { secretKey: SECRET } });
+    expect(o.config.api).toBe("http://localhost:4000");
+    expect(o.config.evm).toEqual({});
+    expect(o.contracts.lending_controller).toBe(CONTROLLER);
+    expect(o.contracts.lending_pool).toBe(
+      "CCPTC2QKVXFA25CJRRQD7NZZ5WSA27EBWWJH4MFFKSM27SKNKB3H5JQL",
+    );
+  });
+
+  it("falls back to the manifest passphrase when building transactions", async () => {
+    const o = new StellarPay({ stellar: { secretKey: SECRET } });
+    mockSubmit(o);
+    const r = await o.supplyCollateral("XLM", "1");
+    expect(r.status).toBe("SUCCESS");
   });
 });
 
@@ -293,5 +359,50 @@ describe("on-chain reads", () => {
     );
     await expect(o.markets()).rejects.toThrow(/HTTP 503/);
     vi.unstubAllGlobals();
+  });
+});
+
+describe("stream", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("connects to /v1/stream, delivers frames, and ignores malformed ones", () => {
+    class FakeWebSocket {
+      static instances: FakeWebSocket[] = [];
+      onmessage: ((ev: { data: string }) => void) | null = null;
+      closed = false;
+      readonly url: string;
+
+      constructor(url: string) {
+        this.url = url;
+        FakeWebSocket.instances.push(this);
+      }
+
+      close() {
+        this.closed = true;
+      }
+    }
+
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+    const o = new StellarPay({ ...TEST_CONFIG });
+    const received: unknown[] = [];
+
+    const unsubscribe = o.stream((evt) => received.push(evt));
+    const ws = FakeWebSocket.instances[0];
+    expect(ws.url).toBe("ws://localhost:4000/v1/stream");
+
+    ws.onmessage?.({ data: JSON.stringify({ type: "price", channel: "prices:XLM" }) });
+    ws.onmessage?.({ data: "this is not json" });
+
+    expect(received).toEqual([{ type: "price", channel: "prices:XLM" }]);
+    unsubscribe();
+    expect(ws.closed).toBe(true);
+  });
+
+  it("throws clearly when the runtime has no WebSocket", () => {
+    vi.stubGlobal("WebSocket", undefined);
+    const o = new StellarPay({ ...TEST_CONFIG });
+    expect(() => o.stream(() => {})).toThrow(/WebSocket is not available/);
   });
 });

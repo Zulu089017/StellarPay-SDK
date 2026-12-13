@@ -1,6 +1,6 @@
 {
   "name": "@stellarpay/sdk",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "StellarPay TypeScript SDK — Soroban lending client and cross-chain wrap/unwrap helper",
   "license": "Apache-2.0",
   "type": "module",
@@ -12,7 +12,10 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./manifest": {
+      "default": "./dist/manifest.json"
+    }
   },
   "sideEffects": false,
   "files": [
@@ -26,7 +29,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/ZuLu0890/StellarPay-SDK.git"
+    "url": "https://github.com/Zulu089017/StellarPay-SDK.git"
   },
   "keywords": [
     "stellar",
@@ -51,13 +54,19 @@
     "ethers": "^6.13.1"
   },
   "devDependencies": {
-    "@types/node": "^20.14.10",
+    "@types/node": "^24.0.0",
     "@typescript-eslint/eslint-plugin": "^8.15.0",
     "@typescript-eslint/parser": "^8.15.0",
     "eslint": "^8.57.0",
     "prettier": "^3.3.3",
     "tsx": "^4.16.2",
     "typescript": "^5.5.3",
-    "vitest": "^2.0.4"
+    "vitest": "^5.1.2",
+    "vite": "^8.4.2"
+  },
+  "overrides": {
+    "ethers": {
+      "ws": "^8.23.2"
+    }
   }
 }

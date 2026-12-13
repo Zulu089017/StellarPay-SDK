@@ -15,6 +15,9 @@ import type {
   UnwrapResult,
   WrapRequest,
   WrapResult,
+  SupplyLiquidityResult,
+  WithdrawLiquidityResult,
+  WithdrawCollateralResult,
 } from "./types.js";
 import { ethers } from "ethers";
 import {
@@ -110,7 +113,11 @@ export class StellarPay {
   private readonly externalSigner?: StellarSigner;
 
   constructor(config: StellarPayConfig) {
-    this.config = config;
+    this.config = {
+      ...config,
+      evm: config.evm ?? {},
+      api: config.api ?? manifest_.api,
+    };
     this.externalSigner = config.stellar.signer;
 
     const keypair = config.stellar.secretKey ? Keypair.fromSecret(config.stellar.secretKey) : null;
@@ -122,7 +129,7 @@ export class StellarPay {
     this.stellar = {
       keypair,
       publicKey,
-      server: new rpc.Server(config.stellar.rpc),
+      server: new rpc.Server(config.stellar.rpc ?? manifest_.stellar.rpc),
     };
 
     this.contracts = {
@@ -139,7 +146,7 @@ export class StellarPay {
     };
 
     this.evm = {};
-    for (const [name, c] of Object.entries(config.evm)) {
+    for (const [name, c] of Object.entries(this.config.evm ?? {})) {
       const provider = new ethers.JsonRpcProvider(c.rpc);
       const bridge = new ethers.Contract(c.bridgeAddress, BRIDGE_ABI, provider);
       this.evm[name] = { provider, bridge };
@@ -172,7 +179,8 @@ export class StellarPay {
 
     const pk = await this.getPublicKey();
     const salt = ethers.hexlify(ethers.randomBytes(32));
-    const stellarDest = ethers.hexlify(toBytes32(pk));
+    const destination = req.stellarDest || pk;
+    const stellarDest = ethers.hexlify(toBytes32(destination));
 
     const bridge = chain.bridge.connect(signer) as ethers.Contract;
     const tx = await bridge.lock(req.token, BigInt(req.amount), stellarDest, salt);
@@ -226,9 +234,46 @@ export class StellarPay {
     };
   }
 
-  // ──────────────────────── Lending ────────────────────────
+  // ──────────────────────── Lending: pool liquidity ────────────────────────
 
-  async supply(asset: string, amount: string): Promise<TxResult> {
+  /** Deposit liquidity into the pool and receive deposit shares (earns interest). */
+  async supplyLiquidity(asset: string, amount: string): Promise<SupplyLiquidityResult> {
+    const pk = await this.getPublicKey();
+    const result = await this.submit(this.contracts.lending_pool, "supply", [
+      ScAddress.fromString(pk).toScVal(),
+      nativeToScVal(asset, { type: "symbol" }),
+      nativeToScVal(BigInt(amount), { type: "i128" }),
+    ]);
+    return {
+      hash: result.hash,
+      status: "SUCCESS",
+      shares: String(result.returnValue ?? "0"),
+    };
+  }
+
+  /** Redeem deposit shares for the underlying asset. */
+  async withdrawLiquidity(asset: string, shares: string): Promise<WithdrawLiquidityResult> {
+    const pk = await this.getPublicKey();
+    const result = await this.submit(this.contracts.lending_pool, "withdraw", [
+      ScAddress.fromString(pk).toScVal(),
+      nativeToScVal(asset, { type: "symbol" }),
+      nativeToScVal(BigInt(shares), { type: "i128" }),
+    ]);
+    return {
+      hash: result.hash,
+      status: "SUCCESS",
+      amount: String(result.returnValue ?? "0"),
+    };
+  }
+
+  // ──────────────────────── Lending: collateral ────────────────────────
+
+  /**
+   * Post collateral through the controller, which routes the tokens into the
+   * collateral vault. Collateral does not mint pool deposit shares and does
+   * not earn supply interest.
+   */
+  async supplyCollateral(asset: string, amount: string): Promise<TxResult> {
     const pk = await this.getPublicKey();
     return this.submit(this.contracts.lending_controller, "supply_collateral", [
       ScAddress.fromString(pk).toScVal(),
@@ -238,21 +283,36 @@ export class StellarPay {
   }
 
   /**
-   * @deprecated Use {@link supply} instead. The on-chain entry point is
-   * `supply_collateral`; this alias is kept for compatibility with the
-   * README examples.
+   * @deprecated Use {@link supplyCollateral} (collateral) or
+   * {@link supplyLiquidity} (pool shares). Kept as an alias of
+   * `supplyCollateral` so existing dashboard code keeps its meaning.
    */
-  async supplyCollateral(asset: string, amount: string): Promise<TxResult> {
-    return this.supply(asset, amount);
+  async supply(asset: string, amount: string): Promise<TxResult> {
+    return this.supplyCollateral(asset, amount);
   }
 
-  async withdraw(asset: string, amount: string): Promise<TxResult> {
+  /** Withdraw posted collateral through the controller (LTV-checked on-chain). */
+  async withdrawCollateral(asset: string, amount: string): Promise<WithdrawCollateralResult> {
     const pk = await this.getPublicKey();
-    return this.submit(this.contracts.lending_controller, "withdraw_collateral", [
+    const result = await this.submit(this.contracts.lending_controller, "withdraw_collateral", [
       ScAddress.fromString(pk).toScVal(),
       nativeToScVal(asset, { type: "symbol" }),
       nativeToScVal(BigInt(amount), { type: "i128" }),
     ]);
+    return {
+      hash: result.hash,
+      status: "SUCCESS",
+      amount: String(result.returnValue ?? "0"),
+    };
+  }
+
+  /**
+   * @deprecated Use {@link withdrawCollateral} (collateral) or
+   * {@link withdrawLiquidity} (pool shares). Kept as an alias of
+   * `withdrawCollateral` so existing dashboard code keeps its meaning.
+   */
+  async withdraw(asset: string, amount: string): Promise<WithdrawCollateralResult> {
+    return this.withdrawCollateral(asset, amount);
   }
 
   async borrow(opts: {
@@ -313,10 +373,11 @@ export class StellarPay {
   // ──────────────────────── On-chain reads ────────────────────────
 
   /**
-   * Discover configured assets, falling back to `stellar.marketAssets` when
-   * the deployed contract does not expose `assets()`.
+   * Discover assets configured in the pool, falling back to
+   * `stellar.marketAssets` when the deployed contract does not expose
+   * `assets()`.
    */
-  private async listAssets(): Promise<string[]> {
+  async getOnchainAssets(): Promise<string[]> {
     try {
       return (await this.view<string[]>(this.contracts.lending_pool, "assets", [])) as string[];
     } catch (err) {
@@ -328,7 +389,7 @@ export class StellarPay {
 
   /** Markets read directly from the lending pool (no API/database needed). */
   async getOnchainMarkets(assets?: string[]): Promise<Market[]> {
-    const list = assets ?? (await this.listAssets());
+    const list = assets ?? (await this.getOnchainAssets());
     return Promise.all(
       list.map(async (asset) => {
         const [totalSupply, totalBorrow, borrowApyBps] = await Promise.all([
@@ -361,7 +422,7 @@ export class StellarPay {
 
   /** Collateral and debt per asset, read from the vault and pool. */
   async getOnchainPosition(user: string): Promise<Position> {
-    const assets = await this.listAssets();
+    const assets = await this.getOnchainAssets();
     const collateral: Record<string, string> = {};
     const debt: Record<string, string> = {};
     await Promise.all(
@@ -388,7 +449,7 @@ export class StellarPay {
    * comes from the same oracle scale, so the ratio is unit-free.
    */
   async getOnchainHealthFactor(user: string): Promise<HealthFactor> {
-    const assets = await this.listAssets();
+    const assets = await this.getOnchainAssets();
     let weightedCollateral = 0n;
     let debtValue = 0n;
     for (const asset of assets) {
@@ -458,7 +519,9 @@ export class StellarPay {
     if (typeof WebSocket === "undefined") {
       throw new Error("WebSocket is not available in this runtime");
     }
-    const ws = new WebSocket(`${this.config.api.replace(/^http/, "ws")}/v1/stream`);
+    const ws = new WebSocket(
+      `${(this.config.api ?? manifest_.api).replace(/^http/, "ws")}/v1/stream`,
+    );
     ws.onmessage = (msg) => {
       try {
         handler(JSON.parse(msg.data as string) as StreamEvent);
@@ -480,7 +543,8 @@ export class StellarPay {
     const account = await this.stellar.server.getAccount(pk);
     const tx = new TransactionBuilder(account, {
       fee: TX_FEE,
-      networkPassphrase: this.config.stellar.networkPassphrase,
+      networkPassphrase:
+        this.config.stellar.networkPassphrase ?? manifest_.stellar.networkPassphrase,
     })
       .addOperation(
         Operation.invokeContractFunction({
@@ -496,12 +560,15 @@ export class StellarPay {
     const signedXdr = await this.sign(prepared, pk);
     const signed = TransactionBuilder.fromXDR(
       signedXdr,
-      this.config.stellar.networkPassphrase,
+      this.config.stellar.networkPassphrase ?? manifest_.stellar.networkPassphrase,
     ) as Transaction;
 
     const sent = await this.stellar.server.sendTransaction(signed);
     if (sent.status === "ERROR") {
       throw new Error(`transaction rejected by Soroban RPC: ${fn}`);
+    }
+    if (sent.status === "TRY_AGAIN_LATER") {
+      throw new Error(`Soroban RPC is busy; retry the ${fn} transaction later`);
     }
 
     for (let i = 0; i < POLL_ATTEMPTS; i++) {
@@ -531,7 +598,8 @@ export class StellarPay {
     }
     const tx = new TransactionBuilder(source, {
       fee: TX_FEE,
-      networkPassphrase: this.config.stellar.networkPassphrase,
+      networkPassphrase:
+        this.config.stellar.networkPassphrase ?? manifest_.stellar.networkPassphrase,
     })
       .addOperation(
         Operation.invokeContractFunction({
@@ -558,15 +626,19 @@ export class StellarPay {
     }
     if (!this.externalSigner) throw new Error("No Stellar signer configured");
     return this.externalSigner.signTransaction(tx.toXDR(), {
-      networkPassphrase: this.config.stellar.networkPassphrase,
+      networkPassphrase:
+        this.config.stellar.networkPassphrase ?? manifest_.stellar.networkPassphrase,
       address,
     });
   }
 
   private async apiGet<T>(path: string): Promise<T> {
-    const res = await fetch(`${this.config.api}${path}`);
+    const res = await fetch(`${this.config.api ?? manifest_.api}${path}`);
     if (!res.ok) {
-      throw new Error(`${path} failed: HTTP ${res.status}`);
+      const detail = await res.text().catch(() => "");
+      throw new Error(
+        `${path} failed: HTTP ${res.status}${detail ? ` — ${detail.slice(0, 200)}` : ""}`,
+      );
     }
     return (await res.json()) as T;
   }
