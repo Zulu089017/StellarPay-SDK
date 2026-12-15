@@ -34,7 +34,7 @@ npm install /path/to/stellarpay-sdk-0.3.0.tgz
 npm ci
 npm run build        # tsc -> dist/
 npm run typecheck    # tsc --noEmit
-npm test             # vitest (27 tests)
+npm test             # vitest (29 tests)
 npm run lint
 npm run format:check
 npm audit --audit-level=high

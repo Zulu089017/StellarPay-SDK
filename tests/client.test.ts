@@ -1,4 +1,6 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
+import { ethers } from "ethers";
+import type { Signer } from "ethers";
 import {
   Account,
   Address as ScAddress,
@@ -42,6 +44,17 @@ function opInfo(tx: Transaction) {
     fn: invoke.functionName().toString(),
     contract: ScAddress.fromScAddress(invoke.contractAddress() as never).toString(),
   };
+}
+
+function opArgs(tx: Transaction): xdr.ScVal[] {
+  const op = tx.operations[0] as unknown as {
+    func: {
+      invokeContract(): {
+        args(): xdr.ScVal[];
+      };
+    };
+  };
+  return op.func.invokeContract().args();
 }
 
 function mockSubmit(o: StellarPay, returnValue?: unknown) {
@@ -223,18 +236,95 @@ describe("transaction entrypoints", () => {
     });
   });
 
-  it("unwrap returns the nonce and targets the controller", async () => {
+  it("unwrap encodes a 32-byte scvBytes payload for a hex EVM address", async () => {
     const o = new StellarPay({ ...TEST_CONFIG });
     const nonce = new Uint8Array(32).fill(7);
     const send = mockSubmit(o, nativeToScVal(Buffer.from(nonce), { type: "bytes" }) as unknown);
-    const r = await o.unwrap({
-      amount: "100",
-      sourceChain: "ethereum",
-      sourceAddr: "0x000000000000000000000000000000000000dEaD",
-    });
+    const sourceAddr = "0x000000000000000000000000000000000000dEaD";
+    const r = await o.unwrap({ amount: "100", sourceChain: "ethereum", sourceAddr });
     expect(r.stellarTx).toBe("deadbeef");
     expect(r.nonce).toBe("07".repeat(32));
-    expect(opInfo(send.mock.calls[0][0] as Transaction).fn).toBe("unwrap");
+    const tx = send.mock.calls[0][0] as Transaction;
+    expect(opInfo(tx).fn).toBe("unwrap");
+    const args = opArgs(tx);
+    expect(args).toHaveLength(4);
+    expect(args[3].switch().name).toBe("scvBytes");
+    expect(args[3].bytes()).toHaveLength(32);
+    expect(Buffer.from(args[3].bytes())).toEqual(Buffer.from(toBytes32(sourceAddr)));
+  });
+
+  it("unwrap encodes a 32-byte scvBytes payload for a Stellar address", async () => {
+    const o = new StellarPay({ ...TEST_CONFIG });
+    const nonce = new Uint8Array(32).fill(9);
+    const send = mockSubmit(o, nativeToScVal(Buffer.from(nonce), { type: "bytes" }) as unknown);
+    const r = await o.unwrap({ amount: "250", sourceChain: "polygon", sourceAddr: PK });
+    expect(r.stellarTx).toBe("deadbeef");
+    expect(r.nonce).toBe("09".repeat(32));
+    const args = opArgs(send.mock.calls[0][0] as Transaction);
+    expect(args[3].switch().name).toBe("scvBytes");
+    expect(args[3].bytes()).toHaveLength(32);
+    expect(Buffer.from(args[3].bytes())).toEqual(Buffer.from(toBytes32(PK)));
+  });
+
+  it("wrap calls lock with token, amount, destination bytes and a fresh salt", async () => {
+    const bridgeAddress = "0x1111111111111111111111111111111111111111";
+    const sourceHash = "0x" + "ab".repeat(32);
+    const signer = {} as Signer;
+    const lock = vi.fn(async () => ({
+      wait: async () => ({ status: 1, hash: sourceHash }),
+    }));
+    const connect = vi.fn(() => ({ lock }));
+
+    const o = new StellarPay({
+      ...TEST_CONFIG,
+      evm: {
+        ethereum: { rpc: TEST_CONFIG.evm.ethereum.rpc, bridgeAddress },
+      },
+      evmSigner: signer,
+    });
+    o.evm.ethereum.bridge = { connect } as unknown as typeof o.evm.ethereum.bridge;
+    const mintSpy = vi
+      .spyOn(
+        o as unknown as {
+          awaitStellarMint(sourceTx: string, salt: string): Promise<string>;
+        },
+        "awaitStellarMint",
+      )
+      .mockResolvedValue("stellar-mint-hash");
+
+    const token = "0x00000000000000000000000000000000000000AA";
+    const amount = "1234567890123456789";
+    const first = await o.wrap({
+      sourceChain: "ethereum",
+      token,
+      amount,
+      stellarDest: PK,
+    });
+    const second = await o.wrap({
+      sourceChain: "ethereum",
+      token,
+      amount,
+      stellarDest: PK,
+    });
+
+    expect(first.sourceTx).toBe(sourceHash);
+    await expect(first.stellarTx).resolves.toBe("stellar-mint-hash");
+    expect(connect).toHaveBeenCalledWith(signer);
+    expect(lock).toHaveBeenCalledTimes(2);
+
+    const expectedDest = ethers.hexlify(toBytes32(PK));
+    const firstArgs = lock.mock.calls[0];
+    expect(firstArgs[0]).toBe(token);
+    expect(firstArgs[1]).toBe(1234567890123456789n);
+    expect(firstArgs[2]).toBe(expectedDest);
+    expect(firstArgs[3]).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(firstArgs[3]).toBe(first.salt);
+    expect(mintSpy).toHaveBeenCalledWith(sourceHash, first.salt);
+
+    const secondSalt = lock.mock.calls[1][3];
+    expect(secondSalt).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(secondSalt).not.toBe(first.salt);
+    expect(secondSalt).toBe(second.salt);
   });
 
   it("throws when wrap is used without a deployed bridge", async () => {
