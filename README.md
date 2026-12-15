@@ -165,12 +165,11 @@ version, not a silent edit.
 
 ## CI and security
 
-- CI is configured to run typecheck, lint, format, tests, build and `npm pack`;
-  the dependency audit fails on high/critical advisories. The first GitHub
-  Actions run is still pending.
+- CI runs typecheck, lint, format, tests, build and `npm pack` on every push and
+  pull request; the dependency audit fails on high/critical advisories.
 - CodeQL analyzes the TypeScript source and Dependabot tracks npm and GitHub
   Actions. `npm audit` reports 0 high/critical and 5 moderate dev-tool findings
-  as of 2026-12-13.
+  as of 2026-12-15.
 - `ws` under `ethers` is overridden to `^8.23.2`.
 - The `manifest.json` contract IDs are the 2026-11-04 Testnet deployment; the
   current contract source is newer. See the
