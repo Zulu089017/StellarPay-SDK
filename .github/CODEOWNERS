@@ -1,0 +1,6 @@
+# CODEOWNERS — default reviewers for StellarPay SDK
+*                               @ZuLu0890
+/src/                           @ZuLu0890
+/tests/                         @ZuLu0890
+/.github/                       @ZuLu0890
+SECURITY.md                     @ZuLu0890
