@@ -168,9 +168,15 @@ version, not a silent edit.
 - CI runs typecheck, lint, format, tests, build and `npm pack` on every push and
   pull request; the dependency audit fails on high/critical advisories.
 - CodeQL analyzes the TypeScript source and Dependabot tracks npm and GitHub
-  Actions. `npm audit` reports 0 high/critical and 5 moderate dev-tool findings
-  as of 2026-12-15.
-- `ws` under `ethers` is overridden to `^8.23.2`.
+  Actions. `npm audit` reports 0 high/critical and 2 moderate dev-tool findings
+  as of 2026-12-31.
+- Root `overrides` pin `axios` to `^1.23.0` and `ws` (under `ethers`) to
+  `^8.23.4` to clear the high advisories from transitive dependencies.
+- Branch protection (`main`), secret scanning, push protection, Dependabot
+  alerts and read-only default workflow permissions are enabled and verified.
+  `CODEOWNERS` assigns review to `@ZuLu0890`; actions are pinned to commit SHAs.
+  See the
+  [2026-12-31 remediation record](https://github.com/Zulu089017/StellarPay-Documentation/blob/main/security-remediation-2026-12-31.md).
 - The `manifest.json` contract IDs are the 2026-11-04 Testnet deployment; the
   current contract source is newer. See the
   [verification status](https://github.com/Zulu089017/StellarPay-Documentation/blob/main/verification-status.md)
